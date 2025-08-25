@@ -1,0 +1,212 @@
+import os
+from typing import Optional, Dict, Any
+from pydub import AudioSegment
+from pydub.utils import which
+from config import MUSIC_FOLDER
+
+
+class AudioAnalyzer:
+    """
+    A class to analyze audio files and extract information for video synchronization.
+    """
+    
+    def __init__(self):
+        """Initialize the AudioAnalyzer."""
+        # Check if ffmpeg is available
+        if not which("ffmpeg"):
+            print("⚠️ Warning: ffmpeg not found. Some audio formats may not be supported.")
+            print("📋 Install ffmpeg: https://ffmpeg.org/download.html")
+    
+    def get_audio_info(self, audio_path: str) -> Dict[str, Any]:
+        """
+        Get comprehensive information about an audio file.
+        
+        Args:
+            audio_path (str): Path to the audio file
+            
+        Returns:
+            dict: Dictionary containing audio information
+        """
+        if not os.path.exists(audio_path):
+            return {"error": f"Audio file not found: {audio_path}"}
+        
+        try:
+            print(f"🎵 Analyzing audio file: {os.path.basename(audio_path)}")
+            
+            # Load audio file
+            audio = AudioSegment.from_file(audio_path)
+            
+            # Extract information
+            duration_seconds = len(audio) / 1000.0
+            duration_minutes = duration_seconds / 60.0
+            
+            info = {
+                "file_path": audio_path,
+                "filename": os.path.basename(audio_path),
+                "duration_seconds": duration_seconds,
+                "duration_minutes": duration_minutes,
+                "duration_formatted": self._format_duration(duration_seconds),
+                "sample_rate": audio.frame_rate,
+                "channels": audio.channels,
+                "frame_width": audio.frame_width,
+                "file_size_mb": os.path.getsize(audio_path) / (1024 * 1024),
+                "format": audio_path.split('.')[-1].lower()
+            }
+            
+            print(f"✅ Audio analysis complete:")
+            print(f"   📏 Duration: {info['duration_formatted']}")
+            print(f"   🔊 Sample rate: {info['sample_rate']} Hz")
+            print(f"   📻 Channels: {info['channels']}")
+            print(f"   💾 File size: {info['file_size_mb']:.2f} MB")
+            
+            return info
+            
+        except Exception as e:
+            error_msg = f"Failed to analyze audio: {str(e)}"
+            print(f"❌ {error_msg}")
+            return {"error": error_msg}
+    
+    def get_duration(self, audio_path: str) -> Optional[float]:
+        """
+        Get the duration of an audio file in seconds.
+        
+        Args:
+            audio_path (str): Path to the audio file
+            
+        Returns:
+            float: Duration in seconds, or None if failed
+        """
+        info = self.get_audio_info(audio_path)
+        return info.get("duration_seconds") if "error" not in info else None
+    
+    def find_music_files(self, directory: str = None) -> list:
+        """
+        Find all music files in a directory.
+        
+        Args:
+            directory (str): Directory to search (defaults to MUSIC_FOLDER)
+            
+        Returns:
+            list: List of audio file paths
+        """
+        search_dir = directory or MUSIC_FOLDER
+        
+        if not os.path.exists(search_dir):
+            print(f"📁 Music directory not found: {search_dir}")
+            return []
+        
+        # Supported audio formats
+        audio_extensions = {'.mp3', '.wav', '.flac', '.aac', '.ogg', '.m4a', '.wma'}
+        
+        music_files = []
+        
+        for file in os.listdir(search_dir):
+            if any(file.lower().endswith(ext) for ext in audio_extensions):
+                full_path = os.path.join(search_dir, file)
+                music_files.append(full_path)
+        
+        print(f"🎵 Found {len(music_files)} music files in {search_dir}")
+        for file in music_files:
+            print(f"   • {os.path.basename(file)}")
+        
+        return sorted(music_files)
+    
+    def validate_audio_file(self, audio_path: str) -> bool:
+        """
+        Validate that an audio file can be processed.
+        
+        Args:
+            audio_path (str): Path to the audio file
+            
+        Returns:
+            bool: True if valid, False otherwise
+        """
+        if not os.path.exists(audio_path):
+            print(f"❌ Audio file not found: {audio_path}")
+            return False
+        
+        try:
+            audio = AudioSegment.from_file(audio_path)
+            duration = len(audio) / 1000.0
+            
+            if duration <= 0:
+                print(f"❌ Invalid audio duration: {duration} seconds")
+                return False
+            
+            if duration > 3600:  # 1 hour limit
+                print(f"⚠️ Audio file is very long: {duration/60:.1f} minutes")
+                print("   This may result in very large output files.")
+            
+            print(f"✅ Audio file is valid: {duration:.1f} seconds")
+            return True
+            
+        except Exception as e:
+            print(f"❌ Cannot process audio file: {e}")
+            return False
+    
+    def _format_duration(self, seconds: float) -> str:
+        """
+        Format duration in a human-readable format.
+        
+        Args:
+            seconds (float): Duration in seconds
+            
+        Returns:
+            str: Formatted duration string
+        """
+        hours = int(seconds // 3600)
+        minutes = int((seconds % 3600) // 60)
+        secs = int(seconds % 60)
+        
+        if hours > 0:
+            return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+        else:
+            return f"{minutes:02d}:{secs:02d}"
+    
+    def get_optimal_loop_count(self, audio_duration: float, video_duration: float) -> int:
+        """
+        Calculate the optimal number of video loops needed to match or exceed audio duration.
+        
+        Args:
+            audio_duration (float): Duration of audio in seconds
+            video_duration (float): Duration of video in seconds
+            
+        Returns:
+            int: Number of loops needed
+        """
+        if video_duration <= 0:
+            return 1
+        
+        loops_needed = int(audio_duration / video_duration) + 1
+        print(f"📊 Audio: {audio_duration:.1f}s, Video: {video_duration:.1f}s")
+        print(f"🔄 Loops needed: {loops_needed}")
+        
+        return loops_needed
+
+
+if __name__ == "__main__":
+    # Example usage
+    analyzer = AudioAnalyzer()
+    
+    # Find all music files
+    music_files = analyzer.find_music_files()
+    
+    if music_files:
+        # Analyze the first music file found
+        audio_info = analyzer.get_audio_info(music_files[0])
+        
+        if "error" not in audio_info:
+            print(f"\n📋 Analysis Summary:")
+            print(f"File: {audio_info['filename']}")
+            print(f"Duration: {audio_info['duration_formatted']}")
+            print(f"Quality: {audio_info['sample_rate']}Hz, {audio_info['channels']} channels")
+        
+        # Example loop calculation
+        example_video_duration = 5.0  # 5 seconds
+        loops = analyzer.get_optimal_loop_count(
+            audio_info.get('duration_seconds', 0), 
+            example_video_duration
+        )
+        print(f"For a {example_video_duration}s video, you'd need {loops} loops")
+    else:
+        print("No music files found. Add some audio files to the music folder.")
